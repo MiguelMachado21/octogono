@@ -248,7 +248,17 @@ table.facecmp th { background: none; text-align: center; font-size: .72rem; widt
 table.facecmp td { font: 700 1.05rem var(--display); width: 30% }
 .upfight .mini + .mini { margin-left: 0 }
 
-#tip { position: fixed; z-index: 50; pointer-events: none; background: #fff; color: #0b0b0c; padding: 6px 9px; font-size: .85rem; max-width: 260px; box-shadow: 0 4px 14px rgb(0 0 0 / .5) }
+/* filtros, csv, tabelas ordenáveis */
+.filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 4px 0 14px }
+.filters label { display: inline-flex; align-items: center; gap: 6px; font: 700 .75rem var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted) }
+.filters select { font: 600 .9rem var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); padding: 5px 8px; border-radius: 2px }
+.csvbtn { font: 700 .75rem var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); background: none; border: 1px solid var(--line); padding: 4px 9px; cursor: pointer; margin-top: 8px }
+.csvbtn:hover { color: var(--fg); border-color: var(--muted) }
+table.sortable th { cursor: pointer; user-select: none }
+table.sortable th:hover, table.sortable th[aria-sort] { color: var(--fg) }
+.tip-on { outline: 2px solid #fff; outline-offset: 1px }
+
+#tip { position: absolute; z-index: 50; pointer-events: none; background: #fff; color: #0b0b0c; padding: 6px 9px; font-size: .85rem; max-width: 260px; box-shadow: 0 4px 14px rgb(0 0 0 / .5) }
 footer { margin-top: 40px; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); font: italic 700 1.2rem var(--display); text-transform: uppercase; letter-spacing: .1em }
 
@@ -328,6 +338,34 @@ function pctile(DS, key, v, dir) {
   for (const x of vals) { if (x === v) eq++; else if ((x < v) === (dir > 0)) worse++; }
   return Math.round(100 * (worse + eq / 2) / vals.length);
 }
+// totais de carreira só com as lutas a partir de `since` (AAAA-MM-DD) e/ou numa divisão; mesmo formato de f.c
+const MGN = ["KO/TKO", "Finalização", "Decisão", "Outro"];
+function cAgg(f, since, dk) {
+  const c = { W: 0, L: 0, D: 0, NC: 0, winBy: {}, lossBy: {}, sec: 0, titleFights: 0, s: Array(16).fill(0), o: Array(16).fill(0), statFights: 0 };
+  for (const i of f.fights) {
+    const x = D.fights[i];
+    if (since && evDate(x) < since) continue;
+    if (dk && divKey(x.wc) !== dk) continue;
+    const r = resultFor(x, f.id), g = MGN[mgroup(x.method)];
+    if (r === "V") { c.W++; c.winBy[g] = (c.winBy[g] || 0) + 1; } else if (r === "D") { c.L++; c.lossBy[g] = (c.lossBy[g] || 0) + 1; } else if (r === "E") c.D++; else c.NC++;
+    if (x.wc.includes("Title")) c.titleFights++;
+    const me = x.a[1] === f.id, mine = me ? x.sa : x.sb, th = me ? x.sb : x.sa;
+    if (mine && th) { c.statFights++; c.sec += x.sec; for (let j = 0; j < 16; j++) { c.s[j] += mine[j]; c.o[j] += th[j]; } }
+  }
+  return c;
+}
+// exportar CSV: cada página registra suas tabelas aqui ao desenhar
+let CSV = {};
+function csvBtn(key, name, head, rows) { CSV[key] = { name, head, rows }; return `<button type="button" class="csvbtn" data-csv="${key}">Baixar CSV</button>`; }
+function downloadCSV(key) {
+  const t = CSV[key]; if (!t) return;
+  const cell = v => { v = v == null ? "" : typeof v === "number" ? String(Math.round(v * 10000) / 10000).replace(".", ",") : String(v); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const txt = "\ufeff" + [t.head, ...t.rows].map(r => r.map(cell).join(";")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" })); a.download = t.name + ".csv";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const PERIODS = [["", "Carreira toda"], ["2020-01-01", "Desde 2020"], ["2015-01-01", "Desde 2015"], ["2010-01-01", "Desde 2010"]];
+const selectF = (key, label, opts, cur) => `<label>${label}<select data-filter="${key}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
 function resultFor(fx, fid) { const a = fx.a[1] === fid; let r = fx.res; if (!a && r < 2) r = 1 - r; return RES[r]; }
 function opp(fx, fid) { return fx.a[1] === fid ? fx.b : fx.a; }
 const initials = n => String(n || "?").split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
@@ -385,10 +423,14 @@ const LEADERS = {
   slpm: { t: "Golpes sig. por minuto", get: f => f.c.statFights >= 8 ? career(f).slpm : null, fmt: v => nf(v, 2), note: "mín. 8 lutas" },
   titles: { t: "Lutas por cinturão", get: f => f.c.titleFights },
 };
+let recSince = "", recDiv = "";
 function pageHome() {
   const recent = D.events.filter(e => e.fights.length).slice(0, 6);
   const L = LEADERS[leaderKey];
-  const top = D.fighters.map(f => [f, L.get(f)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const pool = recSince || recDiv ? D.fighters.map(f => ({ ...f, c: cAgg(f, recSince, recDiv) })).filter(f => f.c.W + f.c.L + f.c.D + f.c.NC) : D.fighters;
+  const all = pool.map(f => [f, L.get(f)]).filter(x => x[1] != null && x[1] > 0).sort((a, b) => b[1] - a[1]), top = all.slice(0, 10);
+  const scope = [PERIODS.find(p => p[0] === recSince)[1].toLowerCase(), recDiv ? DIV_NAME[recDiv].toLowerCase() : "todas as divisões"].join(", ");
+  const csv = csvBtn("rec", `recordes-${leaderKey}`, ["posição", "lutador", L.t, "vitórias", "derrotas"], all.slice(0, 100).map(([f, v], i) => [i + 1, f.name, v, f.c.W, f.c.L]));
   return `<section class="page"><div class="hero"><div class="hero-row"><div>
     <div class="eyebrow gold">Dados até ${fmtDate(D.updated)}</div>
     <h1>Estatísticas do UFC</h1>
@@ -396,9 +438,11 @@ function pageHome() {
     ${upcoming().length ? `<h2>Próximo evento <small><a href="#agenda">ver agenda</a></small></h2>${upcomingCard(upcoming()[0], false)}` : ""}
     <div class="cols">
       <div><h2>Últimos eventos <small><a href="#eventos">ver todos</a></small></h2>${evList(recent)}</div>
-      <div><h2>Recordes de carreira <small>${L.note || "no UFC"}</small></h2>
+      <div><h2>Recordes <small>${L.note || "no UFC"}</small></h2>
+        <div class="filters">${selectF("de", "Período", PERIODS, recSince)}${selectF("dv", "Divisão", [["", "Todas"], ...DIVS], recDiv)}</div>
         <div class="tabs" role="group" aria-label="Escolher recorde">${Object.entries(LEADERS).map(([k, v]) => `<button data-leader="${k}" aria-pressed="${k === leaderKey}">${v.t}</button>`).join("")}</div>
-        ${bars(top.map(([f, v]) => ({ label: `<a href="#f-${f.id}">${esc(f.name)}</a>`, v, tip: `${f.name}: ${L.fmt ? L.fmt(v) : v}` })), { fmt: L.fmt })}
+        ${top.length ? bars(top.map(([f, v]) => ({ label: `<a href="#f-${f.id}">${esc(f.name)}</a>`, v, tip: `${f.name}: ${L.fmt ? L.fmt(v) : v}` })), { fmt: L.fmt }) : `<p class="muted">Ninguém com esse número no filtro escolhido.</p>`}
+        <p class="note">${esc(scope)} · ${csv} <span class="muted">(top 100)</span></p>
       </div>
     </div></section>`;
 }
@@ -418,8 +462,8 @@ function pageEvents() {
 function pageEvent(id) {
   const e = D.events.find(x => x.id === id); if (!e) return notFound();
   return `<section class="page"><div class="hero"><div class="hero-row"><div><div class="eyebrow gold">${fmtDate(e.date)} · ${esc(e.loc)}</div><h1>${esc(e.name)}</h1></div></div></div>
-    <h2>Lutas <small>${e.fights.length} no card</small></h2>
-    <div class="tablewrap"><table><thead><tr><th>Vencedor</th><th>Perdedor</th><th class="hide-sm">Categoria</th><th>Método</th><th>Rd</th><th></th></tr></thead><tbody>
+    <h2>Lutas <small>${e.fights.length} no card · ${csvBtn("evento", e.name, ["vencedor", "perdedor", "resultado", "categoria", "método", "round", "tempo"], e.fights.map(i => { const x = D.fights[i], [w, l] = x.res === 1 ? [x.b, x.a] : [x.a, x.b]; return [w[0], l[0], x.res >= 2 ? RES_LONG[RES[x.res]] : "Vitória", wc(x.wc), method(x.method), x.rnd, x.time]; }))}</small></h2>
+    <div class="tablewrap"><table class="sortable"><thead><tr><th>Vencedor</th><th>Perdedor</th><th class="hide-sm">Categoria</th><th>Método</th><th>Rd</th><th></th></tr></thead><tbody>
     ${e.fights.map(i => { const x = D.fights[i]; const draw = x.res >= 2; const [w, l] = x.res === 1 ? [x.b, x.a] : [x.a, x.b];
       return `<tr><td>${draw ? `<span class="pill r-${RES[x.res]}">${RES[x.res]}</span> ` : ""}<b>${link(w)}</b></td><td>${link(l)}</td><td class="hide-sm">${esc(wc(x.wc).replace(' (cinturão)', ''))}${x.wc.includes('Title') ? '<span class="belt">Cinturão</span>' : ''}</td><td>${esc(method(x.method))}</td><td class="num">${esc(x.rnd)} · ${esc(x.time)}</td><td><a href="#l-${x.id}">detalhes</a></td></tr>`; }).join("")}
     </tbody></table></div></section>`;
@@ -463,9 +507,10 @@ function pageFighter(id) {
         <h2>De onde acerta</h2>${bars([["Distância", s[13]], ["Clinch", s[14]], ["Solo", s[15]]].map(([l, v]) => ({ label: l, v: posTot ? v / posTot : 0, tip: `${l}: ${nf(v)} golpes` })), { fmt: pct, max: 1 })}</div>
     </div>
     <a class="btn" href="#comparar?a=${id}">Comparar com outro lutador</a>
-    <h2>Lutas no UFC</h2>
-    <div class="tablewrap"><table><thead><tr><th></th><th>Adversário</th><th>Método</th><th>Rd</th><th class="hide-sm">Evento</th><th>Data</th></tr></thead><tbody>
-    ${f.fights.map(i => { const x = D.fights[i], r = resultFor(x, id); return `<tr><td><a class="pill r-${r}" href="#l-${x.id}" title="${RES_LONG[r]}">${r}</a></td><td>${link(opp(x, id))}${x.wc.includes("Title") ? `<span class="belt">Cinturão</span>` : ""}</td><td>${esc(method(x.method))}</td><td class="num">${esc(x.rnd)} · ${esc(x.time)}</td><td class="hide-sm"><a href="#e-${D.events[x.ev].id}">${esc(D.events[x.ev].name)}</a></td><td class="num" style="white-space:nowrap">${fmtDate(D.events[x.ev].date)}</td></tr>`; }).join("")}
+    <h2>Lutas no UFC <small>${csvBtn("lutas", `lutas-${f.name}`, ["data", "evento", "resultado", "adversário", "método", "round", "tempo", "categoria", "golpes sig. acertados", "golpes sig. sofridos", "quedas", "controle (s)"],
+      f.fights.map(i => { const x = D.fights[i], me = x.a[1] === id, m = me ? x.sa : x.sb, o = me ? x.sb : x.sa; return [D.events[x.ev].date, D.events[x.ev].name, RES_LONG[resultFor(x, id)], opp(x, id)[0], method(x.method), x.rnd, x.time, wc(x.wc), m && m[1], o && o[1], m && m[5], m && m[9]]; }))}</small></h2>
+    <div class="tablewrap"><table class="sortable"><thead><tr><th>Res.</th><th>Adversário</th><th>Método</th><th>Rd</th><th class="hide-sm">Evento</th><th>Data</th></tr></thead><tbody>
+    ${f.fights.map(i => { const x = D.fights[i], r = resultFor(x, id); return `<tr><td><a class="pill r-${r}" href="#l-${x.id}" title="${RES_LONG[r]}">${r}</a></td><td>${link(opp(x, id))}${x.wc.includes("Title") ? `<span class="belt">Cinturão</span>` : ""}</td><td>${esc(method(x.method))}</td><td class="num">${esc(x.rnd)} · ${esc(x.time)}</td><td class="hide-sm"><a href="#e-${D.events[x.ev].id}">${esc(D.events[x.ev].name)}</a></td><td class="num" style="white-space:nowrap" data-v="${D.events[x.ev].date}">${fmtDate(D.events[x.ev].date)}</td></tr>`; }).join("")}
     </tbody></table></div></section>`;
 }
 function pageFight(id) {
@@ -602,10 +647,11 @@ const mgroup = m => /KO/.test(m) ? 0 : /Submission/.test(m) ? 1 : /Decision/.tes
 const MG = ["KO/TKO", "Finalização", "Decisão"], MGC = ["var(--c1)", "var(--c2)", "var(--c3)"];
 
 let DIVCACHE = {};
-function divStats(key) {
-  if (DIVCACHE[key]) return DIVCACHE[key];
+function divStats(key, since = SINCE) {
+  const ck = key + "|" + since;
+  if (DIVCACHE[ck]) return DIVCACHE[ck];
   const fights = D.fights.filter(x => divKey(x.wc) === key);
-  const recent = fights.filter(x => evDate(x) >= SINCE);
+  const recent = fights.filter(x => evDate(x) >= since);
   const cutoff = yearsAgo(D.updated, 2);
   const roster = D.fighters.filter(f => f.last >= cutoff && divKey(D.fights[f.fights[0]].wc) === key);
   // ano a ano
@@ -619,7 +665,7 @@ function divStats(key) {
   const act = roster.filter(f => f.c.statFights >= 3).map(f => ({ f, k: career(f) }));
   const mean = key2 => { const v = act.map(a => a.k[key2]).filter(v => v != null && isFinite(v)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   const avg = { slpm: mean("slpm"), sapm: mean("sapm"), acc: mean("acc"), def: mean("def"), td15: mean("td15"), tdacc: mean("tdacc"), tddef: mean("tddef"), ctrl: mean("ctrl") };
-  return DIVCACHE[key] = {
+  return DIVCACHE[ck] = {
     fights, recent, roster, act, byYear, avg,
     finishRate: recent.length ? fin / recent.length : null,
     avgMin: withStats ? sec / withStats / 60 : null,
@@ -698,22 +744,24 @@ function fightByFight(f) {
 }
 
 /* ---------- página de divisões ---------- */
-let divSel = "Lightweight";
+let divSel = "Lightweight", divSince = "2010-01-01";
 function pageDivisions() {
-  const S = divStats(divSel), name = DIV_NAME[divSel];
+  const S = divStats(divSel, divSince || "1990-01-01"), name = DIV_NAME[divSel];
+  const per = divSince === "1990-01-01" ? "em toda a história" : `desde ${divSince.slice(0, 4)}`;
   const tf = S.fights.find(x => x.wc.includes("Title") && !/Interim/i.test(x.wc) && x.res < 2), champs = tf && (tf.res === 0 ? tf.a : tf.b), champ = champs && F[champs[1]];
   return `<section class="page"><div class="hero"><div class="hero-row"><div>
     <div class="eyebrow gold">Divisões</div><h1>${esc(name)}</h1>
-    <p class="muted" style="margin-bottom:0">${nf(S.roster.length)} lutadores ativos · ${nf(S.recent.length)} lutas desde 2010</p></div></div></div>
+    <p class="muted" style="margin-bottom:0">${nf(S.roster.length)} lutadores ativos · ${nf(S.recent.length)} lutas ${per}</p></div></div></div>
     <div class="tabs divtabs" role="group" aria-label="Escolher divisão" style="margin-top:18px">${DIVS.map(([k, t]) => `<button data-div="${k}" aria-pressed="${k === divSel}">${t}</button>`).join("")}</div>
     ${champ ? `<a class="champcard" href="#f-${champ.id}">${avatar(champ, 56)}<span><span class="eyebrow gold">Campeão</span><br><b>${esc(champ.name)}</b><br><small class="muted num">${champ.c.W}-${champ.c.L}${champ.c.D ? "-" + champ.c.D : ""} no UFC · venceu a luta de cinturão em ${fmtDate(evDate(tf))}</small></span></a>` : ""}
-    <div class="tiles" style="margin-top:18px">
+    <div class="filters" style="margin-top:18px">${selectF("de", "Período das lutas", [["1990-01-01", "Toda a história"], ["2010-01-01", "Desde 2010"], ["2015-01-01", "Desde 2015"], ["2020-01-01", "Desde 2020"]], divSince || "1990-01-01")}<span class="note" style="margin:0">vale para os 4 números e o gráfico abaixo</span></div>
+    <div class="tiles">
       <div class="tile"><b>${pct(S.finishRate)}</b><span>das lutas terminam antes da decisão</span></div>
       <div class="tile"><b>${nf(S.avgMin, 1)}</b><span>minutos de duração média</span></div>
       <div class="tile"><b>${nf(S.sigPerMin, 2)}</b><span>golpes sig. por minuto, por lutador</span></div>
       <div class="tile"><b>${nf(S.tdPer15, 2)}</b><span>quedas a cada 15 min, por lutador</span></div>
     </div>
-    <h2>Como as lutas terminam <small>ano a ano, desde 2010</small></h2>${methodColumns(S.byYear)}
+    <h2>Como as lutas terminam <small>ano a ano, ${per}</small></h2>${methodColumns(S.byYear)}
     <h2>Mapa de trocação <small>lutadores ativos</small></h2>${strikeMap(S.act, S.avg)}
     <h2>Elenco ativo <small>${nf(S.roster.length)} lutadores · toque no título da coluna para ordenar</small></h2>
     ${rosterTable(S, champ)}
@@ -731,7 +779,8 @@ function rosterTable(S, champ) {
   const ci = ROSTER_COLS.indexOf(col), sgn = divAsc ? 1 : -1;
   rows.sort((x, y) => { const a = x.vals[ci], b = y.vals[ci]; if (a == null || b == null) return (a == null) - (b == null); return sgn * (a - b) || y.f.c.W - x.f.c.W; });
   const th = c => `<th><button type="button" data-sort="${c[0]}"${c === col ? ` aria-sort="${divAsc ? "ascending" : "descending"}"` : ""}>${esc(c[1])}${c === col ? (divAsc ? " ▲" : " ▼") : ""}</button></th>`;
-  return `<div class="tablewrap tall"><table class="roster"><thead><tr><th>Lutador</th><th>Cartel</th>${ROSTER_COLS.map(th).join("")}</tr></thead><tbody>
+  const csv = csvBtn("roster", `elenco-${divSel}`, ["lutador", ...ROSTER_COLS.map(c => c[0] === "ctrl" ? "Controle/luta (s)" : c[1]), "derrotas", "empates"], rows.map(r => [r.f.name, ...r.vals, r.f.c.L, r.f.c.D]));
+  return `${csv}<div class="tablewrap tall" style="margin-top:8px"><table class="roster"><thead><tr><th>Lutador</th><th>Cartel</th>${ROSTER_COLS.map(th).join("")}</tr></thead><tbody>
     ${rows.map((r, i) => `<tr${champ && r.f.id === champ.id ? ` class="champ"` : ""}><td><a href="#f-${r.f.id}" class="who"><span class="pos num">${r.vals[ci] == null ? "" : i + 1}</span>${avatar(r.f, 30)}<span>${esc(r.f.name)}</span></a>${champ && r.f.id === champ.id ? `<span class="belt">Campeão</span>` : ""}</td><td class="num">${r.f.c.W}-${r.f.c.L}${r.f.c.D ? "-" + r.f.c.D : ""}</td>${ROSTER_COLS.map((c, j) => `<td class="num">${c[3](r.vals[j])}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -759,6 +808,9 @@ const notFound = () => `<section class="page"><h1>Página não encontrada</h1><p
 
 /* ---------- roteamento ---------- */
 const hashFor = (path, params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== "")).toString(); return "#" + path + (q ? "?" + q : ""); };
+let curPath = "inicio", curQ = new URLSearchParams();
+// muda só alguns parâmetros do endereço atual (null apaga)
+function goWith(ch) { const o = Object.fromEntries(curQ); for (const k in ch) if (ch[k] == null || ch[k] === "") delete o[k]; else o[k] = ch[k]; go(hashFor(curPath, o), true); }
 function go(hash, keepScroll) { if (keepScroll) route.keepScroll = true; if (location.hash === hash) route(); else location.hash = hash; }
 // posição da página em cada passo do histórico, para o voltar cair no mesmo ponto
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -790,6 +842,10 @@ function route() {
   leaderKey = LEADERS[Q.get("r")] ? Q.get("r") : "wins";
   divSel = DIV_NAME[Q.get("d")] ? Q.get("d") : "Lightweight";
   divSort = Q.get("s") || "W"; divAsc = Q.get("o") === "a";
+  recSince = kind === "inicio" && PERIODS.some(p => p[0] === Q.get("de")) ? Q.get("de") : "";
+  recDiv = DIV_NAME[Q.get("dv")] ? Q.get("dv") : "";
+  divSince = kind === "divisoes" && /^\d{4}-01-01$/.test(Q.get("de") || "") ? Q.get("de") : "2010-01-01";
+  curPath = path; curQ = Q; CSV = {};
   cmp = [Q.get("a"), Q.get("b")].map(x => x && F[x] ? x : null);
   evShown = Math.max(40, Math.min(+Q.get("n") || 40, 5000));
   const t = pageTitle(kind, id);
@@ -810,10 +866,12 @@ function route() {
   route.keepScroll = false;
 }
 document.addEventListener("click", e => {
-  const lb = e.target.closest("[data-leader]"); if (lb) { go(hashFor("inicio", { r: lb.dataset.leader === "wins" ? null : lb.dataset.leader }), true); return; }
+  const lb = e.target.closest("[data-leader]"); if (lb) { goWith({ r: lb.dataset.leader === "wins" ? null : lb.dataset.leader }); return; }
+  const cb = e.target.closest("[data-csv]"); if (cb) { downloadCSV(cb.dataset.csv); return; }
+  const sh = e.target.closest("table.sortable th"); if (sh) { sortTable(sh); return; }
   if (e.target.id === "more") { history.replaceState(history.state, "", hashFor("eventos", { n: evShown + 60 })); route.keepScroll = true; route(); return; }
-  const so = e.target.closest("[data-sort]"); if (so) { const k = so.dataset.sort; go(hashFor("divisoes", { d: divSel, s: k === "W" ? null : k, o: k === divSort && !divAsc ? "a" : null }), true); return; }
-  const dv = e.target.closest("[data-div]"); if (dv) { go(hashFor("divisoes", { d: dv.dataset.div }), true); return; }
+  const so = e.target.closest("[data-sort]"); if (so) { const k = so.dataset.sort; goWith({ s: k === "W" ? null : k, o: k === divSort && !divAsc ? "a" : null }); return; }
+  const dv = e.target.closest("[data-div]"); if (dv) { goWith({ d: dv.dataset.div, s: null, o: null }); return; }
   const bk = e.target.closest("[data-back]"); if (bk && curSeq > 0) { e.preventDefault(); history.back(); return; }
   if (e.target.closest("#searchbtn")) { const on = document.body.classList.toggle("searching"); if (on) $("#busca").focus(); return; }
   if (e.target.id === "scrim") document.body.classList.remove("searching");
@@ -821,16 +879,42 @@ document.addEventListener("click", e => {
 
 /* ---------- dica ao passar o mouse / tocar ---------- */
 const tip = $("#tip");
+let tipEl = null;
 function showTip(el, x, y) {
   const t = el.dataset.tip; if (!t) return;
-  tip.textContent = t; tip.hidden = false;
+  tip.textContent = t; tip.hidden = false; tipEl = el;
   const w = tip.offsetWidth, hgt = tip.offsetHeight;
-  tip.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + "px";
-  tip.style.top = (y - hgt - 12 < 8 ? y + 18 : y - hgt - 12) + "px";
+  tip.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + scrollX + "px";
+  tip.style.top = (y - hgt - 12 < 8 ? y + 18 : y - hgt - 12) + scrollY + "px";
 }
-document.addEventListener("pointermove", e => { const el = e.target.closest("[data-tip]"); el && e.pointerType === "mouse" ? showTip(el, e.clientX, e.clientY) : (e.pointerType === "mouse" && (tip.hidden = true)); });
-document.addEventListener("pointerdown", e => { if (e.pointerType === "mouse") return; const el = e.target.closest("[data-tip]"); el && !el.closest("a") ? showTip(el, e.clientX, e.clientY) : (tip.hidden = true); });
-addEventListener("scroll", () => { tip.hidden = true; POS[curSeq] = scrollY; }, { passive: true });
+function hideTip() { tip.hidden = true; if (tipEl) tipEl.classList.remove("tip-on"); tipEl = null; }
+document.addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; const el = e.target.closest("[data-tip]"); el && el.dataset.tip ? showTip(el, e.clientX, e.clientY) : hideTip(); });
+let touchTap = false;
+document.addEventListener("pointerdown", e => {
+  touchTap = e.pointerType !== "mouse"; if (!touchTap) return;
+  const el = e.target.closest("[data-tip]");
+  if (!el || !el.dataset.tip) { hideTip(); return; }
+  if (el === tipEl) return;               // 2º toque no mesmo ponto: segue o link, se houver
+  hideTip(); showTip(el, e.clientX, e.clientY); el.classList.add("tip-on");
+  const a = el.closest("a"); if (a) a.dataset.tipfirst = "1";
+});
+// no toque, o 1º toque num ponto com link só mostra a dica
+document.addEventListener("click", e => { const a = e.target.closest("a[data-tipfirst]"); if (a) { delete a.dataset.tipfirst; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener("scroll", () => { if (!touchTap) hideTip(); POS[curSeq] = scrollY; }, { passive: true });
+document.addEventListener("change", e => {
+  const s = e.target.closest("[data-filter]"); if (!s) return;
+  goWith({ [s.dataset.filter]: s.value || null });
+});
+// ordena uma tabela pela coluna clicada (usa data-v da célula quando existe)
+function sortTable(th) {
+  const tb = th.closest("table"), i = [...th.parentNode.children].indexOf(th), body = tb.tBodies[0];
+  const asc = th.getAttribute("aria-sort") === "descending";
+  tb.querySelectorAll("th[aria-sort]").forEach(h => { h.removeAttribute("aria-sort"); h.textContent = h.textContent.replace(/ [▲▼]$/, ""); });
+  th.setAttribute("aria-sort", asc ? "ascending" : "descending"); th.textContent += asc ? " ▲" : " ▼";
+  const key = tr => { const td = tr.children[i]; const v = td ? (td.dataset.v ?? td.textContent.trim()) : ""; const n = parseFloat(v.replace(",", ".")); return /^-?[\d.,]+$/.test(v) ? n : v.toLowerCase(); };
+  const rows = [...body.rows].sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
+  rows.forEach(r => body.appendChild(r));
+}
 addEventListener("keydown", e => { if (e.key === "Escape") document.body.classList.remove("searching"); });
 
 /* ---------- carga ---------- */
