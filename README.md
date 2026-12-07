@@ -6,7 +6,7 @@ Estatísticas do UFC: perfis de lutadores, lutas, eventos, divisões com gráfic
 
 ## Como funciona
 
-- `site/` é o site em si: `index.html` (o app) e os dados que ele lê (`data.json` e `photos.json`).
+- `site/` é o site em si: `index.html` (o app) e os dados que ele lê (`data.json` e a pasta `fotos/`, com uma foto `.webp` por lutador e a lista `fotos/index.json`).
 - `scripts/` baixa e organiza os dados:
   - `build_data.py` puxa as lutas do UFC Stats (pelos arquivos do projeto aberto [scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats)) e os próximos eventos do ufcstats.com, e gera `site/data.json`.
   - `fetch_html.js` abre páginas do ufcstats.com num navegador sem tela, porque o site pede verificação de navegador.
