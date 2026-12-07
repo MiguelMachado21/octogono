@@ -316,8 +316,12 @@ function career(f) {
     td15: q ? s[5] / q : null, tdacc: s[6] ? s[5] / s[6] : null, tddef: o[6] ? 1 - o[5] / o[6] : null,
     sub15: q ? s[7] / q : null, kd: s[0], ctrl: c.statFights ? s[9] / c.statFights : null,
     finishes: (c.winBy["KO/TKO"] || 0) + (c.winBy["Finalização"] || 0),
+    tdAtt: s[6], tdOpp: o[6],
   };
 }
+// rankings e percentis de quedas só com amostra mínima: senão 1 de 1 vira 100%
+const MIN_TD = 10;
+const rankable = (k, key) => key === "tdacc" ? k.tdAtt >= MIN_TD : key === "tddef" ? k.tdOpp >= MIN_TD : true;
 // números de carreira usados no perfil, na comparação e no elenco: [chave, rótulo curto, rótulo longo, formato, 1 = maior é melhor / -1 = menor é melhor]
 const METRICS = [
   ["slpm", "Acerta/min", "golpes sig. acertados por minuto", v => nf(v, 2), 1],
@@ -330,9 +334,9 @@ const METRICS = [
   ["ctrl", "Controle/luta", "controle médio por luta", v => v == null ? "–" : mmss(v), 1],
 ];
 // percentil: parte dos lutadores ativos da divisão que este lutador supera nesse número (0 a 100)
-function pctile(DS, key, v, dir) {
-  if (!DS || v == null || !isFinite(v)) return null;
-  const vals = DS.act.map(a => a.k[key]).filter(x => x != null && isFinite(x));
+function pctile(DS, key, v, dir, k) {
+  if (!DS || v == null || !isFinite(v) || (k && !rankable(k, key))) return null;
+  const vals = DS.act.filter(a => rankable(a.k, key)).map(a => a.k[key]).filter(x => x != null && isFinite(x));
   if (vals.length < 5) return null;
   let worse = 0, eq = 0;
   for (const x of vals) { if (x === v) eq++; else if ((x < v) === (dir > 0)) worse++; }
@@ -493,11 +497,11 @@ function pageFighter(id) {
     <div class="streak">${hist.map(i => { const x = D.fights[i], r = resultFor(x, id), o = opp(x, id); return `<a class="r-${r}" href="#l-${x.id}" data-tip="${RES_LONG[r]} contra ${esc(o[0])} · ${esc(method(x.method))} · ${fmtDate(D.events[x.ev].date)}" aria-label="${RES_LONG[r]} contra ${esc(o[0])}">${r}</a>`; }).join("")}</div>
     <h2>Estatísticas de carreira <small>${c.statFights} lutas com dados</small></h2>
     <div class="tiles">
-      ${METRICS.map(([key, , label, fmt, dir]) => { const v = k[key], a = DA && DA[key], p = pctile(DS, key, v, dir);
+      ${METRICS.map(([key, , label, fmt, dir]) => { const v = k[key], a = DA && DA[key], p = pctile(DS, key, v, dir, k);
           const cls = p == null ? "" : p >= 60 ? "up" : p <= 40 ? "down" : "";
           return `<div class="tile" data-tip="${p == null ? "" : esc(`Melhor que ${p}% dos lutadores ativos da divisão em ${label}`)}"><b>${fmt(v)}</b><span>${label}</span>${a != null ? `<em class="${cls}">${p != null ? `melhor que ${p}% · ` : ""}média ${fmt(a)}</em>${p != null ? `<div class="pbar"><i style="width:${p}%"></i></div>` : ""}` : ""}</div>`; }).join("")}
     </div>
-    ${dv ? `<p class="note">“Melhor que X%” compara com os ${nf(DS.act.length)} lutadores ativos do ${esc(DIV_NAME[dv].toLowerCase())} (lutaram nos últimos 2 anos, com pelo menos 3 lutas com estatísticas). Verde: entre os 40% melhores; vermelho: entre os 40% piores.</p>` : ""}
+    ${dv ? `<p class="note">“Melhor que X%” compara com os ${nf(DS.act.length)} lutadores ativos do ${esc(DIV_NAME[dv].toLowerCase())} (lutaram nos últimos 2 anos, com pelo menos 3 lutas com estatísticas). Verde: entre os 40% melhores; vermelho: entre os 40% piores. Aproveitamento e defesa de quedas só entram com 10 tentativas ou mais.</p>` : ""}
     <h2>Luta a luta <small>golpes significativos por minuto</small></h2>${fightByFight(f)}
     ${dv ? `<h2>Na divisão <small>${esc(DIV_NAME[dv])} · <a href="#divisoes?d=${dv}">ver divisão</a></small></h2>${strikeMap(DS.act.some(a => a.f.id === f.id) ? DS.act : [...DS.act, { f, k }], DS.avg, f.id)}` : ""}
     <div class="cols">
@@ -618,7 +622,7 @@ function pctCompare(A, a, B, b, bout) {
   const da = bout || fighterDiv(A), db = bout || fighterDiv(B), SA = da && divStats(da), SB = db && divStats(db);
   if (!SA && !SB) return `<p class="muted">Sem divisão atual para comparar.</p>`;
   const rows = METRICS.map(([key, short, label, fmt, dir]) => {
-    const pa = pctile(SA, key, a[key], dir), pb = pctile(SB, key, b[key], dir);
+    const pa = pctile(SA, key, a[key], dir, a), pb = pctile(SB, key, b[key], dir, b);
     if (pa == null && pb == null) return "";
     const tip = `${label} — ${A.name}: ${fmt(a[key])}${pa != null ? `, melhor que ${pa}%` : ""} · ${B.name}: ${fmt(b[key])}${pb != null ? `, melhor que ${pb}%` : ""}`;
     return `<div class="prow" data-tip="${esc(tip)}"><div class="label"><b class="ra">${pa ?? "–"}</b><span>${esc(label)}</span><b class="rb">${pb ?? "–"}</b></div>
@@ -663,7 +667,7 @@ function divStats(key, since = SINCE) {
   for (const x of recent) if (mgroup(x.method) < 2) fin++;
   const withStats = recent.filter(x => x.sa && x.sb).length;
   const act = roster.filter(f => f.c.statFights >= 3).map(f => ({ f, k: career(f) }));
-  const mean = key2 => { const v = act.map(a => a.k[key2]).filter(v => v != null && isFinite(v)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const mean = key2 => { const v = act.filter(a => rankable(a.k, key2)).map(a => a.k[key2]).filter(v => v != null && isFinite(v)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   const avg = { slpm: mean("slpm"), sapm: mean("sapm"), acc: mean("acc"), def: mean("def"), td15: mean("td15"), tdacc: mean("tdacc"), tddef: mean("tddef"), ctrl: mean("ctrl") };
   return DIVCACHE[ck] = {
     fights, recent, roster, act, byYear, avg,
@@ -765,13 +769,13 @@ function pageDivisions() {
     <h2>Mapa de trocação <small>lutadores ativos</small></h2>${strikeMap(S.act, S.avg)}
     <h2>Elenco ativo <small>${nf(S.roster.length)} lutadores · toque no título da coluna para ordenar</small></h2>
     ${rosterTable(S, champ)}
-    <p class="note">Ativos: lutaram nos últimos 2 anos e a última luta foi nesta divisão. “Finaliza” é a parte das vitórias por nocaute ou finalização. Os números de golpes e quedas aparecem a partir de 3 lutas com estatísticas. Campeão = vencedor da última luta por cinturão (não interino) da divisão; cinturão vago ou trocado fora do octógono pode aparecer errado.</p></section>`;
+    <p class="note">Ativos: lutaram nos últimos 2 anos e a última luta foi nesta divisão. “Finaliza” é a parte das vitórias por nocaute ou finalização. Os números de golpes e quedas aparecem a partir de 3 lutas com estatísticas; aproveitamento e defesa de quedas, a partir de 10 tentativas (dele ou contra ele). Campeão = vencedor da última luta por cinturão (não interino) da divisão; cinturão vago ou trocado fora do octógono pode aparecer errado.</p></section>`;
 }
 let divSort = "W", divAsc = false;
 const ROSTER_COLS = [
   ["W", "Vitórias", (f) => f.c.W, v => v, 1],
   ["fin", "Finaliza", (f, k) => f.c.W ? k.finishes / f.c.W : null, v => pct(v), 1],
-  ...METRICS.map(([key, short, , fmt, dir]) => [key, short, (f, k) => f.c.statFights >= 3 ? k[key] : null, fmt, dir]),
+  ...METRICS.map(([key, short, , fmt, dir]) => [key, short, (f, k) => f.c.statFights >= 3 && rankable(k, key) ? k[key] : null, fmt, dir]),
 ];
 function rosterTable(S, champ) {
   const col = ROSTER_COLS.find(c => c[0] === divSort) || ROSTER_COLS[0];
