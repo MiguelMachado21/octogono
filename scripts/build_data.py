@@ -21,15 +21,20 @@ UPCOMING = "http://ufcstats.com/statistics/events/upcoming"
 
 
 def get_html(url):
+    url = url.replace("http://ufcstats.com", "https://ufcstats.com")  # o site passou a redirecionar tudo para https (nov/2026)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             html = r.read().decode("utf-8", "replace")
-    except Exception:
+    except Exception as e:
+        print("  urllib:", url, e)
         html = ""
-    if not html or "Checking your browser" in html:  # desafio de JS do ufcstats.com: abre no Chromium headless
-        html = subprocess.run(["node", str(Path(__file__).with_name("fetch_html.js")), url],
-                              capture_output=True, text=True, timeout=120, check=True).stdout
+    if "b-statistics__table" not in html and "b-fight-details" not in html:  # desafio de JS: abre no Chromium headless
+        r = subprocess.run(["node", str(Path(__file__).with_name("fetch_html.js")), url],
+                           capture_output=True, text=True, timeout=180)
+        if r.returncode:
+            raise RuntimeError("navegador falhou: " + r.stderr.strip()[-300:])
+        html = r.stdout
     return html
 
 
