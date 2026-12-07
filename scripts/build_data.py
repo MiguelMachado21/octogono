@@ -64,7 +64,9 @@ def fetch_upcoming(known_ids):
         out.append(ev)
     if not out:  # página mudou ou veio bloqueada: melhor manter a agenda anterior e registrar o motivo
         t = re.search(r"<title>(.*?)</title>", html, re.S)
-        raise RuntimeError(f"nenhum evento encontrado ({len(html)} bytes, título: {strip_tags(t.group(1)) if t else '-'}, links: {re.findall(r'href=\"([^\"]*event-details[^\"]*)\"', html)[:2]})")
+        title = strip_tags(t.group(1)) if t else "-"
+        links = re.findall(r'href="([^"]*event-details[^"]*)"', html)[:2]
+        raise RuntimeError(f"nenhum evento encontrado ({len(html)} bytes, título: {title}, links: {links})")
     out.sort(key=lambda e: e["date"] or "9999")
     return out
 
