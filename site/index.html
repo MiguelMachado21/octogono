@@ -217,6 +217,33 @@ nav.bottom, #scrim { display: none }
   body.searching #scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgb(0 0 0 / .7) }
 }
 
+/* percentil */
+.pbar { position: relative; height: 6px; background: var(--bar-track); margin-top: 6px }
+.pbar i { position: absolute; inset: 0 auto 0 0; background: var(--accent) }
+.tile em.up + .pbar i { background: var(--win) } .tile em.down + .pbar i { background: var(--loss) }
+.prank { display: grid; gap: 14px; margin-top: 10px }
+.prow .label { display: flex; justify-content: space-between; gap: 8px; font: 700 .78rem var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 5px }
+.prow .label b { font-weight: 800; letter-spacing: .04em } .prow .label .ra { color: var(--red) } .prow .label .rb { color: var(--blue) }
+.ptrack { position: relative; height: 14px; background: linear-gradient(90deg, var(--bar-track) 0 50%, #2e2e33 50% 100%) }
+.ptrack::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px dashed var(--muted) }
+.ptrack i { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid var(--bg); z-index: 1 }
+.ptrack i.a { background: var(--red) } .ptrack i.b { background: var(--blue) }
+.pscale { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: 4px }
+
+/* elenco ordenável */
+table.roster th button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center }
+table.roster th button:hover, table.roster th button[aria-sort] { color: var(--fg) }
+table.roster th button:focus-visible { outline: 2px solid var(--accent) }
+table.roster td, table.roster th { white-space: nowrap }
+table.roster td:first-child, table.roster th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel) }
+.tablewrap.tall { max-height: 70vh; overflow: auto }
+table.roster thead th { position: sticky; top: 0; z-index: 2; background: #000 }
+table.roster th:first-child { background: #000; z-index: 3 }
+table.roster tr.champ td { background: #221c0c }
+table.roster .pos { color: var(--muted); font-size: .8rem; margin-right: 6px; display: inline-block; min-width: 1.8em; text-align: right }
+.champcard { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); text-decoration: none }
+.champcard b { font: italic 800 1.3rem/1.1 var(--display); text-transform: uppercase }
+
 #tip { position: fixed; z-index: 50; pointer-events: none; background: #fff; color: #0b0b0c; padding: 6px 9px; font-size: .85rem; max-width: 260px; box-shadow: 0 4px 14px rgb(0 0 0 / .5) }
 footer { margin-top: 40px; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); font: italic 700 1.2rem var(--display); text-transform: uppercase; letter-spacing: .1em }
@@ -276,6 +303,26 @@ function career(f) {
     sub15: q ? s[7] / q : null, kd: s[0], ctrl: c.statFights ? s[9] / c.statFights : null,
     finishes: (c.winBy["KO/TKO"] || 0) + (c.winBy["Finalização"] || 0),
   };
+}
+// números de carreira usados no perfil, na comparação e no elenco: [chave, rótulo curto, rótulo longo, formato, 1 = maior é melhor / -1 = menor é melhor]
+const METRICS = [
+  ["slpm", "Acerta/min", "golpes sig. acertados por minuto", v => nf(v, 2), 1],
+  ["sapm", "Sofre/min", "golpes sig. sofridos por minuto", v => nf(v, 2), -1],
+  ["acc", "Precisão", "precisão nos golpes", v => pct(v), 1],
+  ["def", "Defesa", "defesa de golpes", v => pct(v), 1],
+  ["td15", "Quedas/15min", "quedas a cada 15 min", v => nf(v, 2), 1],
+  ["tdacc", "Aprov. quedas", "aproveitamento de quedas", v => pct(v), 1],
+  ["tddef", "Def. quedas", "defesa de quedas", v => pct(v), 1],
+  ["ctrl", "Controle/luta", "controle médio por luta", v => v == null ? "–" : mmss(v), 1],
+];
+// percentil: parte dos lutadores ativos da divisão que este lutador supera nesse número (0 a 100)
+function pctile(DS, key, v, dir) {
+  if (!DS || v == null || !isFinite(v)) return null;
+  const vals = DS.act.map(a => a.k[key]).filter(x => x != null && isFinite(x));
+  if (vals.length < 5) return null;
+  let worse = 0, eq = 0;
+  for (const x of vals) { if (x === v) eq++; else if ((x < v) === (dir > 0)) worse++; }
+  return Math.round(100 * (worse + eq / 2) / vals.length);
 }
 function resultFor(fx, fid) { const a = fx.a[1] === fid; let r = fx.res; if (!a && r < 2) r = 1 - r; return RES[r]; }
 function opp(fx, fid) { return fx.a[1] === fid ? fx.b : fx.a; }
@@ -398,14 +445,11 @@ function pageFighter(id) {
     <div class="streak">${hist.map(i => { const x = D.fights[i], r = resultFor(x, id), o = opp(x, id); return `<a class="r-${r}" href="#l-${x.id}" data-tip="${RES_LONG[r]} contra ${esc(o[0])} · ${esc(method(x.method))} · ${fmtDate(D.events[x.ev].date)}" aria-label="${RES_LONG[r]} contra ${esc(o[0])}">${r}</a>`; }).join("")}</div>
     <h2>Estatísticas de carreira <small>${c.statFights} lutas com dados</small></h2>
     <div class="tiles">
-      ${[["slpm", "golpes sig. acertados por minuto", v => nf(v, 2), 1], ["sapm", "golpes sig. sofridos por minuto", v => nf(v, 2), -1],
-         ["acc", "precisão nos golpes", pct, 1], ["def", "defesa de golpes", pct, 1], ["td15", "quedas a cada 15 min", v => nf(v, 2), 1],
-         ["tdacc", "aproveitamento de quedas", pct, 1], ["tddef", "defesa de quedas", pct, 1], ["ctrl", "controle médio por luta", v => v == null ? "–" : mmss(v), 1]]
-        .map(([key, label, fmt, dir]) => { const v = k[key], a = DA && DA[key];
-          const cls = v == null || a == null ? "" : Math.abs(v - a) / (a || 1) < .05 ? "" : (v > a) === (dir > 0) ? "up" : "down";
-          return `<div class="tile"><b>${fmt(v)}</b><span>${label}</span>${a != null ? `<em class="${cls}">média da divisão: ${fmt(a)}</em>` : ""}</div>`; }).join("")}
+      ${METRICS.map(([key, , label, fmt, dir]) => { const v = k[key], a = DA && DA[key], p = pctile(DS, key, v, dir);
+          const cls = p == null ? "" : p >= 60 ? "up" : p <= 40 ? "down" : "";
+          return `<div class="tile" data-tip="${p == null ? "" : esc(`Melhor que ${p}% dos lutadores ativos da divisão em ${label}`)}"><b>${fmt(v)}</b><span>${label}</span>${a != null ? `<em class="${cls}">${p != null ? `melhor que ${p}% · ` : ""}média ${fmt(a)}</em>${p != null ? `<div class="pbar"><i style="width:${p}%"></i></div>` : ""}` : ""}</div>`; }).join("")}
     </div>
-    ${dv ? `<p class="note">Comparado com a média dos lutadores ativos do ${esc(DIV_NAME[dv].toLowerCase())}. Verde é melhor que a média, vermelho é pior.</p>` : ""}
+    ${dv ? `<p class="note">“Melhor que X%” compara com os ${nf(DS.act.length)} lutadores ativos do ${esc(DIV_NAME[dv].toLowerCase())} (lutaram nos últimos 2 anos, com pelo menos 3 lutas com estatísticas). Verde: entre os 40% melhores; vermelho: entre os 40% piores.</p>` : ""}
     <h2>Luta a luta <small>golpes significativos por minuto</small></h2>${fightByFight(f)}
     ${dv ? `<h2>Na divisão <small>${esc(DIV_NAME[dv])} · <a href="#divisoes?d=${dv}">ver divisão</a></small></h2>${strikeMap(DS.act.some(a => a.f.id === f.id) ? DS.act : [...DS.act, { f, k }], DS.avg, f.id)}` : ""}
     <div class="cols">
@@ -449,11 +493,26 @@ function pageCompare() {
       r("Quedas a cada 15 min", a.td15, b.td15, v => nf(v, 2)), r("Defesa de quedas", a.tddef, b.tddef, pct),
       r("Finalizações tentadas a cada 15 min", a.sub15, b.sub15, v => nf(v, 2)), r("Knockdowns na carreira", a.kd, b.kd),
       r("Altura (cm)", A.h, B.h), r("Envergadura (cm)", A.r, B.r), r("Idade", age(A.dob), age(B.dob))])}
+      <h2>Posição na divisão <small>percentil</small></h2>${pctCompare(A, a, B, b)}
       ${(() => { const met = D.fights.filter(x => (x.a[1] === A.id && x.b[1] === B.id) || (x.a[1] === B.id && x.b[1] === A.id)); return met.length ? `<h2>Já se enfrentaram</h2><div class="evlist">${met.map(x => `<a href="#l-${x.id}"><span><b>${(resultFor(x, A.id) === "V" ? esc(A.name) + "</b> venceu" : resultFor(x, A.id) === "D" ? esc(B.name) + "</b> venceu" : "Sem vencedor</b>")} · ${esc(method(x.method))}</span><small class="muted">${fmtDate(D.events[x.ev].date)}</small></a>`).join("")}</div>` : ""; })()}`;
   }
   return `<section class="page"><h1>Comparar lutadores</h1>
     <div class="picker" style="margin-top:16px"><div class="r"><label for="cmpA">Canto vermelho</label><div class="searchbox" id="pa"></div></div><div class="b"><label for="cmpB">Canto azul</label><div class="searchbox" id="pb"></div></div></div>
     <div style="margin-top:20px">${body}</div></section>`;
+}
+function pctCompare(A, a, B, b) {
+  const da = fighterDiv(A), db = fighterDiv(B), SA = da && divStats(da), SB = db && divStats(db);
+  if (!SA && !SB) return `<p class="muted">Sem divisão atual para comparar.</p>`;
+  const rows = METRICS.map(([key, short, label, fmt, dir]) => {
+    const pa = pctile(SA, key, a[key], dir), pb = pctile(SB, key, b[key], dir);
+    if (pa == null && pb == null) return "";
+    const tip = `${label} — ${A.name}: ${fmt(a[key])}${pa != null ? `, melhor que ${pa}%` : ""} · ${B.name}: ${fmt(b[key])}${pb != null ? `, melhor que ${pb}%` : ""}`;
+    return `<div class="prow" data-tip="${esc(tip)}"><div class="label"><b class="ra">${pa ?? "–"}</b><span>${esc(label)}</span><b class="rb">${pb ?? "–"}</b></div>
+      <div class="ptrack">${pa != null ? `<i class="a" style="left:${pa}%"></i>` : ""}${pb != null ? `<i class="b" style="left:${pb}%"></i>` : ""}</div></div>`;
+  }).join("");
+  const same = da === db;
+  return `<div class="prank">${rows}</div><div class="pscale"><span>pior da divisão</span><span>mediana</span><span>melhor</span></div>
+    <p class="note">Cada número é o percentil do lutador entre os ativos ${same ? `do ${esc(DIV_NAME[da].toLowerCase())}` : `da própria divisão (${esc(A.name)}: ${esc(da ? DIV_NAME[da].toLowerCase() : "–")}; ${esc(B.name)}: ${esc(db ? DIV_NAME[db].toLowerCase() : "–")})`}. 80 = melhor que 80% deles. Em “sofridos por minuto”, menos é melhor e já está invertido.</p>`;
 }
 /* ---------- divisões ---------- */
 const DIVS = [
@@ -573,13 +632,13 @@ function fightByFight(f) {
 let divSel = "Lightweight";
 function pageDivisions() {
   const S = divStats(divSel), name = DIV_NAME[divSel];
-  const top = [...S.roster].sort((a, b) => b.c.W - a.c.W || a.c.L - b.c.L).slice(0, 10);
-  const tf = S.fights.find(x => x.wc.includes("Title") && x.res < 2), champs = tf && (tf.res === 0 ? tf.a : tf.b);
+  const tf = S.fights.find(x => x.wc.includes("Title") && !/Interim/i.test(x.wc) && x.res < 2), champs = tf && (tf.res === 0 ? tf.a : tf.b), champ = champs && F[champs[1]];
   return `<section class="page"><div class="hero"><div class="hero-row"><div>
     <div class="eyebrow gold">Divisões</div><h1>${esc(name)}</h1>
-    <p class="muted" style="margin-bottom:0">${nf(S.roster.length)} lutadores ativos · ${nf(S.recent.length)} lutas desde 2010${champs ? ` · último a vencer luta de cinturão: ${link(champs)}` : ""}</p></div></div></div>
+    <p class="muted" style="margin-bottom:0">${nf(S.roster.length)} lutadores ativos · ${nf(S.recent.length)} lutas desde 2010</p></div></div></div>
     <div class="tabs divtabs" role="group" aria-label="Escolher divisão" style="margin-top:18px">${DIVS.map(([k, t]) => `<button data-div="${k}" aria-pressed="${k === divSel}">${t}</button>`).join("")}</div>
-    <div class="tiles">
+    ${champ ? `<a class="champcard" href="#f-${champ.id}">${avatar(champ, 56)}<span><span class="eyebrow gold">Campeão</span><br><b>${esc(champ.name)}</b><br><small class="muted num">${champ.c.W}-${champ.c.L}${champ.c.D ? "-" + champ.c.D : ""} no UFC · venceu a luta de cinturão em ${fmtDate(evDate(tf))}</small></span></a>` : ""}
+    <div class="tiles" style="margin-top:18px">
       <div class="tile"><b>${pct(S.finishRate)}</b><span>das lutas terminam antes da decisão</span></div>
       <div class="tile"><b>${nf(S.avgMin, 1)}</b><span>minutos de duração média</span></div>
       <div class="tile"><b>${nf(S.sigPerMin, 2)}</b><span>golpes sig. por minuto, por lutador</span></div>
@@ -587,11 +646,25 @@ function pageDivisions() {
     </div>
     <h2>Como as lutas terminam <small>ano a ano, desde 2010</small></h2>${methodColumns(S.byYear)}
     <h2>Mapa de trocação <small>lutadores ativos</small></h2>${strikeMap(S.act, S.avg)}
-    <h2>Destaques ativos <small>mais vitórias no UFC</small></h2>
-    <div class="tablewrap"><table><thead><tr><th>Lutador</th><th>Cartel</th><th>Finaliza</th><th class="hide-sm">Acerta/min</th><th class="hide-sm">Defesa de quedas</th></tr></thead><tbody>
-    ${top.map(f => { const k = career(f); return `<tr><td><a href="#f-${f.id}" class="who">${avatar(f, 30)}<span>${esc(f.name)}</span></a></td><td class="num">${f.c.W}-${f.c.L}${f.c.D ? "-" + f.c.D : ""}</td><td class="num">${pct(f.c.W ? k.finishes / f.c.W : null)}</td><td class="num hide-sm">${nf(k.slpm, 2)}</td><td class="num hide-sm">${pct(k.tddef)}</td></tr>`; }).join("")}
-    </tbody></table></div>
-    <p class="note">“Finaliza” é a parte das vitórias por nocaute ou finalização.</p></section>`;
+    <h2>Elenco ativo <small>${nf(S.roster.length)} lutadores · toque no título da coluna para ordenar</small></h2>
+    ${rosterTable(S, champ)}
+    <p class="note">Ativos: lutaram nos últimos 2 anos e a última luta foi nesta divisão. “Finaliza” é a parte das vitórias por nocaute ou finalização. Os números de golpes e quedas aparecem a partir de 3 lutas com estatísticas. Campeão = vencedor da última luta por cinturão (não interino) da divisão; cinturão vago ou trocado fora do octógono pode aparecer errado.</p></section>`;
+}
+let divSort = "W", divAsc = false;
+const ROSTER_COLS = [
+  ["W", "Vitórias", (f) => f.c.W, v => v, 1],
+  ["fin", "Finaliza", (f, k) => f.c.W ? k.finishes / f.c.W : null, v => pct(v), 1],
+  ...METRICS.map(([key, short, , fmt, dir]) => [key, short, (f, k) => f.c.statFights >= 3 ? k[key] : null, fmt, dir]),
+];
+function rosterTable(S, champ) {
+  const col = ROSTER_COLS.find(c => c[0] === divSort) || ROSTER_COLS[0];
+  const rows = S.roster.map(f => { const k = career(f); return { f, k, vals: ROSTER_COLS.map(c => c[2](f, k)) }; });
+  const ci = ROSTER_COLS.indexOf(col), sgn = divAsc ? 1 : -1;
+  rows.sort((x, y) => { const a = x.vals[ci], b = y.vals[ci]; if (a == null || b == null) return (a == null) - (b == null); return sgn * (a - b) || y.f.c.W - x.f.c.W; });
+  const th = c => `<th><button type="button" data-sort="${c[0]}"${c === col ? ` aria-sort="${divAsc ? "ascending" : "descending"}"` : ""}>${esc(c[1])}${c === col ? (divAsc ? " ▲" : " ▼") : ""}</button></th>`;
+  return `<div class="tablewrap tall"><table class="roster"><thead><tr><th>Lutador</th><th>Cartel</th>${ROSTER_COLS.map(th).join("")}</tr></thead><tbody>
+    ${rows.map((r, i) => `<tr${champ && r.f.id === champ.id ? ` class="champ"` : ""}><td><a href="#f-${r.f.id}" class="who"><span class="pos num">${r.vals[ci] == null ? "" : i + 1}</span>${avatar(r.f, 30)}<span>${esc(r.f.name)}</span></a>${champ && r.f.id === champ.id ? `<span class="belt">Campeão</span>` : ""}</td><td class="num">${r.f.c.W}-${r.f.c.L}${r.f.c.D ? "-" + r.f.c.D : ""}</td>${ROSTER_COLS.map((c, j) => `<td class="num">${c[3](r.vals[j])}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>`;
 }
 
 /* ---------- agenda (próximos eventos) ---------- */
@@ -645,6 +718,7 @@ function route() {
   const [kind, ...rest] = path.split("-"), id = rest.join("-");
   leaderKey = LEADERS[Q.get("r")] ? Q.get("r") : "wins";
   divSel = DIV_NAME[Q.get("d")] ? Q.get("d") : "Lightweight";
+  divSort = Q.get("s") || "W"; divAsc = Q.get("o") === "a";
   cmp = [Q.get("a"), Q.get("b")].map(x => x && F[x] ? x : null);
   evShown = Math.max(40, Math.min(+Q.get("n") || 40, 5000));
   const t = pageTitle(kind, id);
@@ -667,6 +741,7 @@ function route() {
 document.addEventListener("click", e => {
   const lb = e.target.closest("[data-leader]"); if (lb) { go(hashFor("inicio", { r: lb.dataset.leader === "wins" ? null : lb.dataset.leader }), true); return; }
   if (e.target.id === "more") { history.replaceState(history.state, "", hashFor("eventos", { n: evShown + 60 })); route.keepScroll = true; route(); return; }
+  const so = e.target.closest("[data-sort]"); if (so) { const k = so.dataset.sort; go(hashFor("divisoes", { d: divSel, s: k === "W" ? null : k, o: k === divSort && !divAsc ? "a" : null }), true); return; }
   const dv = e.target.closest("[data-div]"); if (dv) { go(hashFor("divisoes", { d: dv.dataset.div }), true); return; }
   const bk = e.target.closest("[data-back]"); if (bk && curSeq > 0) { e.preventDefault(); history.back(); return; }
   if (e.target.closest("#searchbtn")) { const on = document.body.classList.toggle("searching"); if (on) $("#busca").focus(); return; }
