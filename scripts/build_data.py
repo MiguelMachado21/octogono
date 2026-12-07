@@ -43,7 +43,7 @@ def fetch_upcoming(known_ids):
     html = get_html(UPCOMING)
     out = []
     for row in re.findall(r'<tr class="b-statistics__table-row">(.*?)</tr>', html, re.S):
-        m = re.search(r'href="(http://ufcstats\.com/event-details/[0-9a-f]+)"[^>]*>(.*?)</a>', row, re.S)
+        m = re.search(r'href="((?:https?://ufcstats\.com(?::\d+)?)?/event-details/[0-9a-f]+)"[^>]*>(.*?)</a>', row, re.S)
         if not m:
             continue
         date = re.search(r'b-statistics__date">(.*?)</span>', row, re.S)
@@ -51,9 +51,9 @@ def fetch_upcoming(known_ids):
         ev = {"id": url_id(m.group(1)), "name": strip_tags(m.group(2)),
               "date": date_iso(strip_tags(date.group(1)), "%B %d, %Y") if date else None,
               "loc": strip_tags(tds[-1]) if len(tds) > 1 else "", "fights": []}
-        page = get_html(m.group(1))
+        page = get_html(m.group(1) if m.group(1).startswith("http") else "http://ufcstats.com" + m.group(1))
         for fr in re.findall(r'<tr class="b-fight-details__table-row[^"]*"[^>]*>(.*?)</tr>', page, re.S):
-            fs = re.findall(r'href="http://ufcstats\.com/fighter-details/([0-9a-f]+)"[^>]*>(.*?)</a>', fr, re.S)
+            fs = re.findall(r'href="(?:https?://ufcstats\.com(?::\d+)?)?/fighter-details/([0-9a-f]+)"[^>]*>(.*?)</a>', fr, re.S)
             if len(fs) < 2:
                 continue
             cells = [strip_tags(c) for c in re.findall(r'<td[^>]*>(.*?)</td>', fr, re.S)]
@@ -62,6 +62,9 @@ def fetch_upcoming(known_ids):
                                  "b": [strip_tags(fs[1][1]), fs[1][0] if fs[1][0] in known_ids else None],
                                  "wc": wcls})
         out.append(ev)
+    if not out:  # página mudou ou veio bloqueada: melhor manter a agenda anterior e registrar o motivo
+        t = re.search(r"<title>(.*?)</title>", html, re.S)
+        raise RuntimeError(f"nenhum evento encontrado ({len(html)} bytes, título: {strip_tags(t.group(1)) if t else '-'}, links: {re.findall(r'href=\"([^\"]*event-details[^\"]*)\"', html)[:2]})")
     out.sort(key=lambda e: e["date"] or "9999")
     return out
 
