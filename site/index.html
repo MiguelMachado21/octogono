@@ -244,6 +244,10 @@ table.roster .pos { color: var(--muted); font-size: .8rem; margin-right: 6px; di
 .champcard { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); text-decoration: none }
 .champcard b { font: italic 800 1.3rem/1.1 var(--display); text-transform: uppercase }
 
+table.facecmp th { background: none; text-align: center; font-size: .72rem; width: 40% }
+table.facecmp td { font: 700 1.05rem var(--display); width: 30% }
+.upfight .mini + .mini { margin-left: 0 }
+
 #tip { position: fixed; z-index: 50; pointer-events: none; background: #fff; color: #0b0b0c; padding: 6px 9px; font-size: .85rem; max-width: 260px; box-shadow: 0 4px 14px rgb(0 0 0 / .5) }
 footer { margin-top: 40px; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); font: italic 700 1.2rem var(--display); text-transform: uppercase; letter-spacing: .1em }
@@ -486,22 +490,87 @@ function pageCompare() {
   if (A && B) {
     const a = career(A), b = career(B);
     const r = (label, x, y, fmt) => ({ label, a: x, b: y, fmt });
-    body = `<div class="corners" style="margin-bottom:20px"><div class="corner r">${avatar(A, 84, "r")}<h3>${link([A.name, A.id])}</h3></div><div class="vs">VS</div><div class="corner b">${avatar(B, 84, "b")}<h3>${link([B.name, B.id])}</h3></div></div>${legend(A.name, B.name)}${mirror([
-      r("Vitórias no UFC", A.c.W, B.c.W), r("Derrotas no UFC", A.c.L, B.c.L), r("Nocautes + finalizações", a.finishes, b.finishes),
-      r("Golpes sig. por minuto", a.slpm, b.slpm, v => nf(v, 2)), r("Golpes sig. sofridos por minuto", a.sapm, b.sapm, v => nf(v, 2)),
-      r("Precisão nos golpes", a.acc, b.acc, pct), r("Defesa de golpes", a.def, b.def, pct),
-      r("Quedas a cada 15 min", a.td15, b.td15, v => nf(v, 2)), r("Defesa de quedas", a.tddef, b.tddef, pct),
-      r("Finalizações tentadas a cada 15 min", a.sub15, b.sub15, v => nf(v, 2)), r("Knockdowns na carreira", a.kd, b.kd),
-      r("Altura (cm)", A.h, B.h), r("Envergadura (cm)", A.r, B.r), r("Idade", age(A.dob), age(B.dob))])}
+    body = `<div class="corners" style="margin-bottom:20px"><div class="corner r">${avatar(A, 84, "r")}<h3>${link([A.name, A.id])}</h3></div><div class="vs">VS</div><div class="corner b">${avatar(B, 84, "b")}<h3>${link([B.name, B.id])}</h3></div></div>${legend(A.name, B.name)}${careerMirror(A, a, B, b)}
       <h2>Posição na divisão <small>percentil</small></h2>${pctCompare(A, a, B, b)}
-      ${(() => { const met = D.fights.filter(x => (x.a[1] === A.id && x.b[1] === B.id) || (x.a[1] === B.id && x.b[1] === A.id)); return met.length ? `<h2>Já se enfrentaram</h2><div class="evlist">${met.map(x => `<a href="#l-${x.id}"><span><b>${(resultFor(x, A.id) === "V" ? esc(A.name) + "</b> venceu" : resultFor(x, A.id) === "D" ? esc(B.name) + "</b> venceu" : "Sem vencedor</b>")} · ${esc(method(x.method))}</span><small class="muted">${fmtDate(D.events[x.ev].date)}</small></a>`).join("")}</div>` : ""; })()}`;
+      ${headToHead(A, B)}`;
   }
   return `<section class="page"><h1>Comparar lutadores</h1>
     <div class="picker" style="margin-top:16px"><div class="r"><label for="cmpA">Canto vermelho</label><div class="searchbox" id="pa"></div></div><div class="b"><label for="cmpB">Canto azul</label><div class="searchbox" id="pb"></div></div></div>
     <div style="margin-top:20px">${body}</div></section>`;
 }
-function pctCompare(A, a, B, b) {
-  const da = fighterDiv(A), db = fighterDiv(B), SA = da && divStats(da), SB = db && divStats(db);
+function careerMirror(A, a, B, b) {
+  const r = (label, x, y, fmt) => ({ label, a: x, b: y, fmt });
+  return mirror([
+      r("Vitórias no UFC", A.c.W, B.c.W), r("Derrotas no UFC", A.c.L, B.c.L), r("Nocautes + finalizações", a.finishes, b.finishes),
+      r("Golpes sig. por minuto", a.slpm, b.slpm, v => nf(v, 2)), r("Golpes sig. sofridos por minuto", a.sapm, b.sapm, v => nf(v, 2)),
+      r("Precisão nos golpes", a.acc, b.acc, pct), r("Defesa de golpes", a.def, b.def, pct),
+      r("Quedas a cada 15 min", a.td15, b.td15, v => nf(v, 2)), r("Defesa de quedas", a.tddef, b.tddef, pct),
+      r("Finalizações tentadas a cada 15 min", a.sub15, b.sub15, v => nf(v, 2)), r("Knockdowns na carreira", a.kd, b.kd),
+      r("Altura (cm)", A.h, B.h), r("Envergadura (cm)", A.r, B.r), r("Idade", age(A.dob), age(B.dob))]);
+}
+function headToHead(A, B) { const met = D.fights.filter(x => (x.a[1] === A.id && x.b[1] === B.id) || (x.a[1] === B.id && x.b[1] === A.id)); return met.length ? `<h2>Já se enfrentaram</h2><div class="evlist">${met.map(x => `<a href="#l-${x.id}"><span><b>${(resultFor(x, A.id) === "V" ? esc(A.name) + "</b> venceu" : resultFor(x, A.id) === "D" ? esc(B.name) + "</b> venceu" : "Sem vencedor</b>")} · ${esc(method(x.method))}</span><small class="muted">${fmtDate(D.events[x.ev].date)}</small></a>`).join("")}</div>` : ""; }
+const STANCE = { Orthodox: "Ortodoxa", Southpaw: "Canhota", Switch: "Troca base", "Open Stance": "Aberta", Sideways: "Lateral" };
+// sequência atual: "3 vitórias", "2 derrotas"
+function streakOf(f) {
+  const rs = f.fights.map(i => resultFor(D.fights[i], f.id)); if (!rs.length) return "–";
+  let n = 0; while (n < rs.length && rs[n] === rs[0]) n++;
+  return rs[0] === "V" ? `${n} vitória${n > 1 ? "s" : ""}` : rs[0] === "D" ? `${n} derrota${n > 1 ? "s" : ""}` : RES_LONG[rs[0]].toLowerCase();
+}
+function formList(f, n = 5) {
+  return `<div class="evlist">${f.fights.slice(0, n).map(i => { const x = D.fights[i], r = resultFor(x, f.id), o = opp(x, f.id);
+    return `<a href="#l-${x.id}"><span><span class="pill r-${r}">${r}</span> ${esc(o[0])}<br><small class="muted">${esc(method(x.method))} · R${esc(x.rnd)}</small></span><span class="date num">${fmtDate(D.events[x.ev].date)}</span></a>`; }).join("")}</div>`;
+}
+function commonOpps(A, B) {
+  const res = (f) => { const m = new Map(); for (const i of [...f.fights].reverse()) { const x = D.fights[i], o = opp(x, f.id); if (o[1]) (m.get(o[1]) || m.set(o[1], []).get(o[1])).push(resultFor(x, f.id)); } return m; };
+  const ma = res(A), mb = res(B), both = [...ma.keys()].filter(k => mb.has(k) && k !== A.id && k !== B.id);
+  if (!both.length) return "";
+  const pills = rs => rs.map(r => `<span class="pill r-${r}">${r}</span>`).join(" ");
+  return `<h2>Adversários em comum <small>${both.length}</small></h2><div class="tablewrap"><table><thead><tr><th>${esc(A.name)}</th><th>Adversário</th><th style="text-align:right">${esc(B.name)}</th></tr></thead><tbody>
+    ${both.map(k => `<tr><td>${pills(ma.get(k))}</td><td>${link([F[k].name, k])}</td><td style="text-align:right">${pills(mb.get(k))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+/* ---------- prévia de uma luta da agenda ---------- */
+function previewFight(id) {
+  const m = /^(.+)-(\d+)$/.exec(id), e = m && upcoming().find(x => x.id === m[1]), x = e && e.fights[+m[2]];
+  return x ? { e, x, i: +m[2] } : null;
+}
+function pagePreview(id) {
+  const P = previewFight(id);
+  if (!P) return `<section class="page"><h1>Luta fora da agenda</h1><p class="muted">Esta luta não está mais entre os próximos eventos.</p><p><a href="#agenda">Ver a agenda</a></p></section>`;
+  const { e, x } = P, A = x.a[1] && F[x.a[1]], B = x.b[1] && F[x.b[1]], when = e.date;
+  const side = (p, f, cls) => `<div class="corner ${cls}">${avatar(f || { name: p[0] }, 96, cls)}<div class="eyebrow">${f ? `${f.c.W}-${f.c.L}${f.c.D ? "-" + f.c.D : ""} no UFC` : "estreia no UFC"}</div><h3>${link(p)}</h3></div>`;
+  const fact = (label, fa, fb) => `<tr><td class="num">${fa}</td><th scope="row">${label}</th><td class="num" style="text-align:right">${fb}</td></tr>`;
+  const val = (f, g) => f ? g(f) : "–";
+  const facts = `<div class="tablewrap"><table class="facecmp"><tbody>
+    ${fact("Idade no dia", val(A, f => f.dob ? age(f.dob, when) + " anos" : "–"), val(B, f => f.dob ? age(f.dob, when) + " anos" : "–"))}
+    ${fact("Altura", val(A, f => f.h ? f.h + " cm" : "–"), val(B, f => f.h ? f.h + " cm" : "–"))}
+    ${fact("Envergadura", val(A, f => f.r ? f.r + " cm" : "–"), val(B, f => f.r ? f.r + " cm" : "–"))}
+    ${fact("Base", val(A, f => esc(STANCE[f.stance] || f.stance || "–")), val(B, f => esc(STANCE[f.stance] || f.stance || "–")))}
+    ${fact("Sequência", val(A, streakOf), val(B, streakOf))}
+    ${fact("Última luta", val(A, f => fmtDate(f.last)), val(B, f => fmtDate(f.last)))}
+    ${fact("Lutas por cinturão", val(A, f => f.c.titleFights), val(B, f => f.c.titleFights))}
+  </tbody></table></div>`;
+  let body = "";
+  if (A && B) {
+    const a = career(A), b = career(B), MS = ["KO/TKO", "Finalização", "Decisão"];
+    const meth = (by, tot) => MS.map(mk => ({ label: `${by === "winBy" ? "Vence" : "Perde"} por ${mk === "Decisão" ? "decisão" : mk === "Finalização" ? "finalização" : "KO/TKO"}`, a: A.c[tot] ? (A.c[by][mk] || 0) / A.c[tot] : null, b: B.c[tot] ? (B.c[by][mk] || 0) / B.c[tot] : null, fmt: pct }));
+    body = `<h2>Posição na divisão <small>percentil</small></h2>${pctCompare(A, a, B, b, divKey(x.wc || ""))}
+      <h2>Como vencem e como perdem <small>parte das vitórias e das derrotas</small></h2>${legend(A.name, B.name)}${mirror([...meth("winBy", "W"), ...meth("lossBy", "L")])}
+      <h2>Números de carreira</h2>${legend(A.name, B.name)}${careerMirror(A, a, B, b)}
+      <div class="cols"><div><h2>Últimas lutas <small>${esc(A.name)}</small></h2>${formList(A)}</div><div><h2>Últimas lutas <small>${esc(B.name)}</small></h2>${formList(B)}</div></div>
+      ${commonOpps(A, B)}${headToHead(A, B)}`;
+  } else {
+    const known = A || B;
+    body = `<p class="muted" style="margin-top:20px">${esc((A ? x.b : x.a)[0])} estreia no UFC, então ainda não há números de luta no UFC Stats para comparar.</p>
+      ${known ? `<h2>Últimas lutas <small>${esc(known.name)}</small></h2>${formList(known)}<a class="btn" href="#f-${known.id}">Ver perfil completo</a>` : ""}`;
+  }
+  return `<section class="page"><div class="eyebrow gold">Prévia · ${fmtDate(e.date)}</div><h1 style="font-size:clamp(1.6rem,5vw,2.4rem)">${esc(e.name)}</h1>
+    <p class="muted" style="margin:4px 0 0">${esc(wc(x.wc || "").replace(" Bout", ""))}${e.loc ? " · " + esc(e.loc) : ""}</p>
+    <div class="corners">${side(x.a, A, "r")}<div class="vs">VS</div>${side(x.b, B, "b")}</div>
+    <h2>Frente a frente</h2>${facts}${body}</section>`;
+}
+function pctCompare(A, a, B, b, bout) {
+  // na prévia, os dois são medidos na divisão da luta marcada; na comparação, cada um na sua divisão atual
+  const da = bout || fighterDiv(A), db = bout || fighterDiv(B), SA = da && divStats(da), SB = db && divStats(db);
   if (!SA && !SB) return `<p class="muted">Sem divisão atual para comparar.</p>`;
   const rows = METRICS.map(([key, short, label, fmt, dir]) => {
     const pa = pctile(SA, key, a[key], dir), pb = pctile(SB, key, b[key], dir);
@@ -676,13 +745,13 @@ function upcomingCard(e, full) {
   return `<div class="upev"><a class="uphead" href="#agenda"><span><b>${esc(e.name)}</b><br><small class="muted">${esc(e.loc)}</small></span><span class="date num">${fmtDate(e.date)}</span></a>
     ${fights.map((x, i) => `<div class="upfight${i === 0 ? " main" : ""}">
       <span class="side r">${avatar(x.a[1] && F[x.a[1]] || { name: x.a[0] }, i === 0 ? 56 : 36, "r")}<span>${link(x.a)}<small class="num">${recordOf(x.a)}</small></span></span>
-      <span class="mid"><span class="vs">VS</span><small>${esc(wc(x.wc || "").replace(" Bout", "")) || ""}</small>${x.a[1] && x.b[1] ? `<a class="mini" href="#comparar?a=${x.a[1]}&b=${x.b[1]}">comparar</a>` : ""}</span>
+      <span class="mid"><span class="vs">VS</span><small>${esc(wc(x.wc || "").replace(" Bout", "")) || ""}</small><a class="mini" href="#p-${e.id}-${e.fights.indexOf(x)}">prévia</a></span>
       <span class="side b"><span>${link(x.b)}<small class="num">${recordOf(x.b)}</small></span>${avatar(x.b[1] && F[x.b[1]] || { name: x.b[0] }, i === 0 ? 56 : 36, "b")}</span></div>`).join("")}</div>`;
 }
 function pageAgenda() {
   const up = upcoming();
   return `<section class="page"><div class="hero"><div class="hero-row"><div><div class="eyebrow gold">Agenda</div><h1>Próximos eventos</h1>
-    <p class="muted" style="margin-bottom:0">Cards anunciados no UFC Stats. Toque em “comparar” para ver os dois lutadores lado a lado.</p></div></div></div>
+    <p class="muted" style="margin-bottom:0">Cards anunciados no UFC Stats. Toque em “prévia” para ver os dois lutadores frente a frente.</p></div></div></div>
     ${up.length ? up.map(e => upcomingCard(e, true)).join("") : `<p class="muted" style="margin-top:20px">Os próximos eventos aparecem aqui depois da próxima atualização automática dos dados.</p>`}</section>`;
 }
 
@@ -698,6 +767,7 @@ function pageTitle(kind, id) {
   if (kind === "f") return F[id] && F[id].name;
   if (kind === "e") { const e = D.events.find(x => x.id === id); return e && e.name; }
   if (kind === "l") { const x = D.fights.find(f => f.id === id); return x && `${x.a[0]} × ${x.b[0]}`; }
+  if (kind === "p") { const P = previewFight(id); return P && `Prévia: ${P.x.a[0]} × ${P.x.b[0]}`; }
   if (kind === "comparar") return cmp[0] && cmp[1] ? `${F[cmp[0]].name} × ${F[cmp[1]].name}` : "Comparar lutadores";
   if (kind === "divisoes") return DIV_NAME[divSel];
   return { eventos: "Eventos", agenda: "Próximos eventos" }[kind];
@@ -705,6 +775,7 @@ function pageTitle(kind, id) {
 function backFor(kind, id) {
   if (kind === "f") return "#inicio";
   if (kind === "e") return "#eventos";
+  if (kind === "p") return "#agenda";
   if (kind === "l") { const x = D.fights.find(f => f.id === id); return x ? "#e-" + D.events[x.ev].id : "#eventos"; }
   return null;
 }
@@ -723,9 +794,9 @@ function route() {
   evShown = Math.max(40, Math.min(+Q.get("n") || 40, 5000));
   const t = pageTitle(kind, id);
   document.title = t ? `${t} · Octógono em Números` : "Octógono em Números";
-  const nav = { inicio: "inicio", eventos: "eventos", e: "eventos", comparar: "comparar", agenda: "agenda", divisoes: "divisoes" }[kind] || "";
+  const nav = { inicio: "inicio", eventos: "eventos", e: "eventos", p: "agenda", comparar: "comparar", agenda: "agenda", divisoes: "divisoes" }[kind] || "";
   document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
-  app.innerHTML = kind === "f" ? pageFighter(id) : kind === "e" ? pageEvent(id) : kind === "l" ? pageFight(id)
+  app.innerHTML = kind === "f" ? pageFighter(id) : kind === "e" ? pageEvent(id) : kind === "l" ? pageFight(id) : kind === "p" ? pagePreview(id)
     : kind === "eventos" ? pageEvents() : kind === "comparar" ? pageCompare() : kind === "agenda" ? pageAgenda() : kind === "divisoes" ? pageDivisions() : pageHome();
   const back = backFor(kind, id);
   if (back) app.insertAdjacentHTML("afterbegin", `<a class="back" href="${back}" data-back>← Voltar</a>`);
