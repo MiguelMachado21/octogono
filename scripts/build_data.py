@@ -21,15 +21,20 @@ UPCOMING = "http://ufcstats.com/statistics/events/upcoming"
 
 
 def get_html(url):
+    url = url.replace("http://ufcstats.com", "https://ufcstats.com")  # o site passou a redirecionar tudo para https (nov/2026)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             html = r.read().decode("utf-8", "replace")
-    except Exception:
+    except Exception as e:
+        print("  urllib:", url, e)
         html = ""
-    if not html or "Checking your browser" in html:  # desafio de JS do ufcstats.com: abre no Chromium headless
-        html = subprocess.run(["node", str(Path(__file__).with_name("fetch_html.js")), url],
-                              capture_output=True, text=True, timeout=120, check=True).stdout
+    if "b-statistics__table" not in html and "b-fight-details" not in html:  # desafio de JS: abre no Chromium headless
+        r = subprocess.run(["node", str(Path(__file__).with_name("fetch_html.js")), url],
+                           capture_output=True, text=True, timeout=180)
+        if r.returncode:
+            raise RuntimeError("navegador falhou: " + r.stderr.strip()[-300:])
+        html = r.stdout
     return html
 
 
@@ -43,7 +48,7 @@ def fetch_upcoming(known_ids):
     html = get_html(UPCOMING)
     out = []
     for row in re.findall(r'<tr class="b-statistics__table-row">(.*?)</tr>', html, re.S):
-        m = re.search(r'href="(http://ufcstats\.com/event-details/[0-9a-f]+)"[^>]*>(.*?)</a>', row, re.S)
+        m = re.search(r'href="((?:https?://ufcstats\.com(?::\d+)?)?/event-details/[0-9a-f]+)"[^>]*>(.*?)</a>', row, re.S)
         if not m:
             continue
         date = re.search(r'b-statistics__date">(.*?)</span>', row, re.S)
@@ -51,9 +56,9 @@ def fetch_upcoming(known_ids):
         ev = {"id": url_id(m.group(1)), "name": strip_tags(m.group(2)),
               "date": date_iso(strip_tags(date.group(1)), "%B %d, %Y") if date else None,
               "loc": strip_tags(tds[-1]) if len(tds) > 1 else "", "fights": []}
-        page = get_html(m.group(1))
+        page = get_html(m.group(1) if m.group(1).startswith("http") else "http://ufcstats.com" + m.group(1))
         for fr in re.findall(r'<tr class="b-fight-details__table-row[^"]*"[^>]*>(.*?)</tr>', page, re.S):
-            fs = re.findall(r'href="http://ufcstats\.com/fighter-details/([0-9a-f]+)"[^>]*>(.*?)</a>', fr, re.S)
+            fs = re.findall(r'href="(?:https?://ufcstats\.com(?::\d+)?)?/fighter-details/([0-9a-f]+)"[^>]*>(.*?)</a>', fr, re.S)
             if len(fs) < 2:
                 continue
             cells = [strip_tags(c) for c in re.findall(r'<td[^>]*>(.*?)</td>', fr, re.S)]
@@ -62,6 +67,11 @@ def fetch_upcoming(known_ids):
                                  "b": [strip_tags(fs[1][1]), fs[1][0] if fs[1][0] in known_ids else None],
                                  "wc": wcls})
         out.append(ev)
+    if not out:  # página mudou ou veio bloqueada: melhor manter a agenda anterior e registrar o motivo
+        t = re.search(r"<title>(.*?)</title>", html, re.S)
+        title = strip_tags(t.group(1)) if t else "-"
+        links = re.findall(r'href="([^"]*event-details[^"]*)"', html)[:2]
+        raise RuntimeError(f"nenhum evento encontrado ({len(html)} bytes, título: {title}, links: {links})")
     out.sort(key=lambda e: e["date"] or "9999")
     return out
 

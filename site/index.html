@@ -196,6 +196,27 @@ a.who { display: flex; align-items: center; gap: 10px }
 .upfight.main .side > span:not(.avatar) { font: italic 800 1.15rem/1.1 var(--display); text-transform: uppercase }
 .mini { font: 700 .72rem var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); text-decoration: none; border: 1px solid var(--accent); padding: 1px 6px; margin-top: 4px }
 
+/* voltar */
+.back { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; font: 700 .85rem var(--display); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); text-decoration: none }
+.back:hover { color: var(--fg) }
+.back + section.page { padding-top: 10px }
+
+/* menu fixo embaixo (só no celular) e busca em tela cheia */
+nav.bottom, #scrim { display: none }
+@media (max-width: 560px) {
+  header.top nav.links, header.top #topsearch { display: none }
+  nav.bottom { display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #000; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px) }
+  nav.bottom a, nav.bottom button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 7px; font: 700 .66rem var(--display); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); text-decoration: none; background: none; border: 0; cursor: pointer }
+  nav.bottom svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  nav.bottom .on, body.searching #searchbtn { color: var(--fg); box-shadow: inset 0 3px var(--ufc-red) }
+  body { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)) }
+  footer { margin-bottom: 0 }
+  body.searching header.top #topsearch { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 30; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; background: #000; border-bottom: 1px solid var(--line) }
+  body.searching #topsearch .results { position: static; margin-top: 8px; max-height: calc(100vh - 160px) }
+  body.searching header.top { z-index: 30 }
+  body.searching #scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgb(0 0 0 / .7) }
+}
+
 #tip { position: fixed; z-index: 50; pointer-events: none; background: #fff; color: #0b0b0c; padding: 6px 9px; font-size: .85rem; max-width: 260px; box-shadow: 0 4px 14px rgb(0 0 0 / .5) }
 footer { margin-top: 40px; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); font: italic 700 1.2rem var(--display); text-transform: uppercase; letter-spacing: .1em }
@@ -222,6 +243,8 @@ footer { margin-top: 40px; font-size: .82rem; color: var(--muted); border-top: 1
   <div class="searchbox" id="topsearch"></div>
 </div></header>
 
+<nav class="bottom" aria-label="Menu"><a href="#inicio" data-nav="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Início</span></a><a href="#agenda" data-nav="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="1"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Agenda</span></a><a href="#eventos" data-nav="eventos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Eventos</span></a><a href="#divisoes" data-nav="divisoes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Divisões</span></a><a href="#comparar" data-nav="comparar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M17 4v16M3 8h8M13 16h8"/></svg><span>Comparar</span></a><button type="button" id="searchbtn" aria-label="Buscar lutador"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Buscar</span></button></nav>
+<div id="scrim"></div>
 <main class="wrap" id="app"><div class="loading">Carregando 30 anos de lutas…</div></main>
 <div id="tip" hidden></div>
 
@@ -319,7 +342,7 @@ function pageHome() {
     <div class="eyebrow gold">Dados até ${fmtDate(D.updated)}</div>
     <h1>Estatísticas do UFC</h1>
     <p class="muted" style="margin-bottom:0">${nf(D.fighters.length)} lutadores, ${nf(D.fights.length)} lutas e ${nf(D.events.length)} eventos desde 1993. Busque um lutador no topo ou explore abaixo.</p></div></div></div>
-    ${(D.upcoming || []).length ? `<h2>Próximo evento <small><a href="#agenda">ver agenda</a></small></h2>${upcomingCard(D.upcoming[0], false)}` : ""}
+    ${upcoming().length ? `<h2>Próximo evento <small><a href="#agenda">ver agenda</a></small></h2>${upcomingCard(upcoming()[0], false)}` : ""}
     <div class="cols">
       <div><h2>Últimos eventos <small><a href="#eventos">ver todos</a></small></h2>${evList(recent)}</div>
       <div><h2>Recordes de carreira <small>${L.note || "no UFC"}</small></h2>
@@ -384,14 +407,14 @@ function pageFighter(id) {
     </div>
     ${dv ? `<p class="note">Comparado com a média dos lutadores ativos do ${esc(DIV_NAME[dv].toLowerCase())}. Verde é melhor que a média, vermelho é pior.</p>` : ""}
     <h2>Luta a luta <small>golpes significativos por minuto</small></h2>${fightByFight(f)}
-    ${dv ? `<h2>Na divisão <small>${esc(DIV_NAME[dv])} · <a href="#divisoes" data-div="${dv}">ver divisão</a></small></h2>${strikeMap(DS.act.some(a => a.f.id === f.id) ? DS.act : [...DS.act, { f, k }], DS.avg, f.id)}` : ""}
+    ${dv ? `<h2>Na divisão <small>${esc(DIV_NAME[dv])} · <a href="#divisoes?d=${dv}">ver divisão</a></small></h2>${strikeMap(DS.act.some(a => a.f.id === f.id) ? DS.act : [...DS.act, { f, k }], DS.avg, f.id)}` : ""}
     <div class="cols">
       <div><h2>Como vence <small>${c.W} vitórias</small></h2>${bars(methods.map(m => ({ label: m, v: c.winBy[m] || 0, tip: `${m}: ${c.winBy[m] || 0} vitórias` })), { max: Math.max(c.W, 1) })}
         <h2>Como perde <small>${c.L} derrotas</small></h2>${bars(methods.map(m => ({ label: m, v: c.lossBy[m] || 0, tip: `${m}: ${c.lossBy[m] || 0} derrotas` })), { max: Math.max(c.W, c.L, 1) })}</div>
       <div><h2>Onde acerta <small>golpes significativos</small></h2>${bars([["Cabeça", s[10]], ["Corpo", s[11]], ["Pernas", s[12]]].map(([l, v]) => ({ label: l, v: sigTot ? v / sigTot : 0, tip: `${l}: ${nf(v)} golpes` })), { fmt: pct, max: 1 })}
         <h2>De onde acerta</h2>${bars([["Distância", s[13]], ["Clinch", s[14]], ["Solo", s[15]]].map(([l, v]) => ({ label: l, v: posTot ? v / posTot : 0, tip: `${l}: ${nf(v)} golpes` })), { fmt: pct, max: 1 })}</div>
     </div>
-    <a class="btn" href="#comparar" data-compare="${id}">Comparar com outro lutador</a>
+    <a class="btn" href="#comparar?a=${id}">Comparar com outro lutador</a>
     <h2>Lutas no UFC</h2>
     <div class="tablewrap"><table><thead><tr><th></th><th>Adversário</th><th>Método</th><th>Rd</th><th class="hide-sm">Evento</th><th>Data</th></tr></thead><tbody>
     ${f.fights.map(i => { const x = D.fights[i], r = resultFor(x, id); return `<tr><td><a class="pill r-${r}" href="#l-${x.id}" title="${RES_LONG[r]}">${r}</a></td><td>${link(opp(x, id))}${x.wc.includes("Title") ? `<span class="belt">Cinturão</span>` : ""}</td><td>${esc(method(x.method))}</td><td class="num">${esc(x.rnd)} · ${esc(x.time)}</td><td class="hide-sm"><a href="#e-${D.events[x.ev].id}">${esc(D.events[x.ev].name)}</a></td><td class="num" style="white-space:nowrap">${fmtDate(D.events[x.ev].date)}</td></tr>`; }).join("")}
@@ -572,17 +595,19 @@ function pageDivisions() {
 }
 
 /* ---------- agenda (próximos eventos) ---------- */
+// só eventos de hoje em diante, caso a atualização diária atrase
+const upcoming = () => { const t = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); return (D.upcoming || []).filter(e => !e.date || e.date >= t); };
 function recordOf(p) { const f = p[1] && F[p[1]]; return f ? `${f.c.W}-${f.c.L}${f.c.D ? "-" + f.c.D : ""}` : "estreia"; }
 function upcomingCard(e, full) {
   const fights = full ? e.fights : e.fights.slice(0, 1);
   return `<div class="upev"><a class="uphead" href="#agenda"><span><b>${esc(e.name)}</b><br><small class="muted">${esc(e.loc)}</small></span><span class="date num">${fmtDate(e.date)}</span></a>
     ${fights.map((x, i) => `<div class="upfight${i === 0 ? " main" : ""}">
       <span class="side r">${avatar(x.a[1] && F[x.a[1]] || { name: x.a[0] }, i === 0 ? 56 : 36, "r")}<span>${link(x.a)}<small class="num">${recordOf(x.a)}</small></span></span>
-      <span class="mid"><span class="vs">VS</span><small>${esc(wc(x.wc || "").replace(" Bout", "")) || ""}</small>${x.a[1] && x.b[1] ? `<a class="mini" href="#comparar" data-cmp="${x.a[1]},${x.b[1]}">comparar</a>` : ""}</span>
+      <span class="mid"><span class="vs">VS</span><small>${esc(wc(x.wc || "").replace(" Bout", "")) || ""}</small>${x.a[1] && x.b[1] ? `<a class="mini" href="#comparar?a=${x.a[1]}&b=${x.b[1]}">comparar</a>` : ""}</span>
       <span class="side b"><span>${link(x.b)}<small class="num">${recordOf(x.b)}</small></span>${avatar(x.b[1] && F[x.b[1]] || { name: x.b[0] }, i === 0 ? 56 : 36, "b")}</span></div>`).join("")}</div>`;
 }
 function pageAgenda() {
-  const up = D.upcoming || [];
+  const up = upcoming();
   return `<section class="page"><div class="hero"><div class="hero-row"><div><div class="eyebrow gold">Agenda</div><h1>Próximos eventos</h1>
     <p class="muted" style="margin-bottom:0">Cards anunciados no UFC Stats. Toque em “comparar” para ver os dois lutadores lado a lado.</p></div></div></div>
     ${up.length ? up.map(e => upcomingCard(e, true)).join("") : `<p class="muted" style="margin-top:20px">Os próximos eventos aparecem aqui depois da próxima atualização automática dos dados.</p>`}</section>`;
@@ -591,27 +616,61 @@ function pageAgenda() {
 const notFound = () => `<section class="page"><h1>Página não encontrada</h1><p><a href="#inicio">Voltar ao início</a></p></section>`;
 
 /* ---------- roteamento ---------- */
+const hashFor = (path, params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== "")).toString(); return "#" + path + (q ? "?" + q : ""); };
+function go(hash, keepScroll) { if (keepScroll) route.keepScroll = true; if (location.hash === hash) route(); else location.hash = hash; }
+// posição da página em cada passo do histórico, para o voltar cair no mesmo ponto
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+const POS = {}; let curSeq = 0;
+function pageTitle(kind, id) {
+  if (kind === "f") return F[id] && F[id].name;
+  if (kind === "e") { const e = D.events.find(x => x.id === id); return e && e.name; }
+  if (kind === "l") { const x = D.fights.find(f => f.id === id); return x && `${x.a[0]} × ${x.b[0]}`; }
+  if (kind === "comparar") return cmp[0] && cmp[1] ? `${F[cmp[0]].name} × ${F[cmp[1]].name}` : "Comparar lutadores";
+  if (kind === "divisoes") return DIV_NAME[divSel];
+  return { eventos: "Eventos", agenda: "Próximos eventos" }[kind];
+}
+function backFor(kind, id) {
+  if (kind === "f") return "#inicio";
+  if (kind === "e") return "#eventos";
+  if (kind === "l") { const x = D.fights.find(f => f.id === id); return x ? "#e-" + D.events[x.ev].id : "#eventos"; }
+  return null;
+}
 function route() {
-  const h = location.hash.slice(1) || "inicio", app = $("#app");
-  const [kind, ...rest] = h.split("-"), id = rest.join("-");
+  let st = history.state, restore = null;
+  if (!st || st.seq == null) { const seq = route.started ? curSeq + 1 : 0; delete POS[seq]; history.replaceState({ seq }, ""); st = history.state; }
+  else if (route.started && st.seq !== curSeq) restore = POS[st.seq];
+  route.started = true; curSeq = st.seq;
+  document.body.classList.remove("searching");
+  const [path, qs] = (location.hash.slice(1) || "inicio").split("?"), Q = new URLSearchParams(qs || ""), app = $("#app");
+  const [kind, ...rest] = path.split("-"), id = rest.join("-");
+  leaderKey = LEADERS[Q.get("r")] ? Q.get("r") : "wins";
+  divSel = DIV_NAME[Q.get("d")] ? Q.get("d") : "Lightweight";
+  cmp = [Q.get("a"), Q.get("b")].map(x => x && F[x] ? x : null);
+  evShown = Math.max(40, Math.min(+Q.get("n") || 40, 5000));
+  const t = pageTitle(kind, id);
+  document.title = t ? `${t} · Octógono em Números` : "Octógono em Números";
   const nav = { inicio: "inicio", eventos: "eventos", e: "eventos", comparar: "comparar", agenda: "agenda", divisoes: "divisoes" }[kind] || "";
   document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
   app.innerHTML = kind === "f" ? pageFighter(id) : kind === "e" ? pageEvent(id) : kind === "l" ? pageFight(id)
     : kind === "eventos" ? pageEvents() : kind === "comparar" ? pageCompare() : kind === "agenda" ? pageAgenda() : kind === "divisoes" ? pageDivisions() : pageHome();
+  const back = backFor(kind, id);
+  if (back) app.insertAdjacentHTML("afterbegin", `<a class="back" href="${back}" data-back>← Voltar</a>`);
   if (kind === "comparar") {
-    const ia = mountSearch($("#pa"), { id: "cmpA", placeholder: "Primeiro lutador", onPick: f => { cmp[0] = f.id; route(); } });
-    const ib = mountSearch($("#pb"), { id: "cmpB", placeholder: "Segundo lutador", onPick: f => { cmp[1] = f.id; route(); } });
+    const ia = mountSearch($("#pa"), { id: "cmpA", placeholder: "Primeiro lutador", onPick: f => go(hashFor("comparar", { a: f.id, b: cmp[1] })) });
+    const ib = mountSearch($("#pb"), { id: "cmpB", placeholder: "Segundo lutador", onPick: f => go(hashFor("comparar", { a: cmp[0], b: f.id })) });
     if (cmp[0]) ia.value = F[cmp[0]].name; if (cmp[1]) ib.value = F[cmp[1]].name;
   }
-  if (!route.keepScroll) window.scrollTo(0, 0);
+  if (restore != null) window.scrollTo(0, restore);
+  else if (!route.keepScroll) window.scrollTo(0, 0);
   route.keepScroll = false;
 }
 document.addEventListener("click", e => {
-  const lb = e.target.closest("[data-leader]"); if (lb) { leaderKey = lb.dataset.leader; route.keepScroll = true; route(); return; }
-  if (e.target.id === "more") { evShown += 60; route.keepScroll = true; route(); return; }
-  const c = e.target.closest("[data-compare]"); if (c) { cmp = [c.dataset.compare, null]; }
-  const dv = e.target.closest("[data-div]"); if (dv) { divSel = dv.dataset.div; route.keepScroll = true; route(); return; }
-  const cc = e.target.closest("[data-cmp]"); if (cc) { cmp = cc.dataset.cmp.split(","); }
+  const lb = e.target.closest("[data-leader]"); if (lb) { go(hashFor("inicio", { r: lb.dataset.leader === "wins" ? null : lb.dataset.leader }), true); return; }
+  if (e.target.id === "more") { history.replaceState(history.state, "", hashFor("eventos", { n: evShown + 60 })); route.keepScroll = true; route(); return; }
+  const dv = e.target.closest("[data-div]"); if (dv) { go(hashFor("divisoes", { d: dv.dataset.div }), true); return; }
+  const bk = e.target.closest("[data-back]"); if (bk && curSeq > 0) { e.preventDefault(); history.back(); return; }
+  if (e.target.closest("#searchbtn")) { const on = document.body.classList.toggle("searching"); if (on) $("#busca").focus(); return; }
+  if (e.target.id === "scrim") document.body.classList.remove("searching");
 });
 
 /* ---------- dica ao passar o mouse / tocar ---------- */
@@ -625,19 +684,21 @@ function showTip(el, x, y) {
 }
 document.addEventListener("pointermove", e => { const el = e.target.closest("[data-tip]"); el && e.pointerType === "mouse" ? showTip(el, e.clientX, e.clientY) : (e.pointerType === "mouse" && (tip.hidden = true)); });
 document.addEventListener("pointerdown", e => { if (e.pointerType === "mouse") return; const el = e.target.closest("[data-tip]"); el && !el.closest("a") ? showTip(el, e.clientX, e.clientY) : (tip.hidden = true); });
-addEventListener("scroll", () => tip.hidden = true, { passive: true });
+addEventListener("scroll", () => { tip.hidden = true; POS[curSeq] = scrollY; }, { passive: true });
+addEventListener("keydown", e => { if (e.key === "Escape") document.body.classList.remove("searching"); });
 
 /* ---------- carga ---------- */
+const photosIdx = fetch("fotos/index.json").then(r => r.ok ? r.json() : []);
 fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
   D = d;
   for (const f of D.fighters) { F[f.id] = f; byNorm.push([norm(f.name + " " + (f.nick || "")), f]); }
   mountSearch($("#topsearch"), { id: "busca" });
   addEventListener("hashchange", route);
   route();
-  // fotos (ufc.com) chegam depois dos dados; troca as iniciais já desenhadas
-  fetch("photos.json").then(r => r.ok ? r.json() : {}).then(P => {
-    for (const id in P) if (F[id]) F[id].img = P[id];
-    for (const el of document.querySelectorAll(".avatar[data-id]")) { const f = F[el.dataset.id]; if (f && f.img && !el.querySelector("img")) el.innerHTML = `<img src="${f.img}" alt="">`; }
+  // fotos (ufc.com): a lista chega depois dos dados; cada foto é um arquivo pequeno, baixado só quando aparece
+  photosIdx.then(ids => {
+    for (const id of ids) if (F[id]) F[id].img = `fotos/${id}.webp`;
+    for (const el of document.querySelectorAll(".avatar[data-id]")) { const f = F[el.dataset.id]; if (f && f.img && !el.querySelector("img")) el.innerHTML = `<img src="${f.img}" alt="" loading="lazy">`; }
   }).catch(() => {});
 }).catch(err => { $("#app").innerHTML = `<div class="loading">Não foi possível carregar os dados (${esc(err.message)}). Recarregue a página.</div>`; });
 </script>
