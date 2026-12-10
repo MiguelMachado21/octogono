@@ -1,9 +1,9 @@
 {
- "gerado_em": "2026-12-09T03:57:15",
+ "gerado_em": "2026-12-10T07:59:29",
  "ultimo_evento": "2026-11-21",
  "lutas": 9013,
  "agenda": {
-  "ok": true,
-  "eventos": 6
+  "ok": false,
+  "erro": "navegador falhou: Error: page.goto: net::ERR_TIMED_OUT at https://ufcstats.com/event-details/64be3dc99eaa42b6\nCall log:\n  - navigating to \"https://ufcstats.com/event-details/64be3dc99eaa42b6\", waiting until \"domcontentloaded\""
  }
 }
